@@ -3544,6 +3544,269 @@ MODULE_B64 = (
     "ifT7anV4CwABBPUBAAAEAAAAAFBLBQYAAAAAAQABAFEAAACMnQEAAAA="
 )
 
+
+# ---------------------------------------------------------------------------
+# 批量叠加：一次查询所有免费试用 SKU，把全部 $0 offer 塞进同一个收银台
+# ---------------------------------------------------------------------------
+BATCH_STACK_SKUS = [
+    "g1.2tb.ai.subs_variant",
+    "g1.2tb.ai.18months_eft",
+    "g1.2tb.ai.12months_eft",
+    "g1.2tb.ai.9months_eft",
+    "g1.2tb.ai.6months_eft",
+    "g1.2tb.ai.4months_eft",
+    "g1.2tb.ai.3months_eft",
+    "g1.2tb.ai.2months_eft",
+    "g1.2tb.ai.1month_eft",
+    "g1.5tb.ai.12months_eft",
+    "g1.5tb.ai.6months_eft",
+    "g1.30tb.ai.12months_eft",
+    "g1.play.2tb.ai",
+    "g1.play.2tb.ai.student",
+    "g1.play.ai",
+    "g1.ai.2tb.12months_eft",
+    "g1.ai.5tb.12months_eft",
+    "g1.gemini.2tb.12months_eft",
+]
+
+BATCH_STACK_JS = r'''
+var dexLoader=null, ctxRef=null, clientRef=null;
+var PRODUCTS=__PRODUCTS__;
+var EXCLUDE_PERIOD="P15M";
+function L(v){ Java.classFactory.loader=v; }
+function S(o){ send(o); }
+function periodMonths(p){
+  var m=/^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?$/.exec(String(p));
+  if(!m) return 0;
+  return (parseInt(m[1]||0))*12 + parseInt(m[2]||0) + (parseInt(m[3]||0))*7/30 + (parseInt(m[4]||0))/30;
+}
+function getActivity(){
+  L(null);
+  var found=null;
+  try{
+    var AT=Java.use("android.app.ActivityThread");
+    var ACR=Java.use("android.app.ActivityThread$ActivityClientRecord");
+    var map=AT.currentActivityThread().mActivities.value;
+    for(var i=0;i<map.size();i++){
+      var rec=Java.cast(map.valueAt(i), ACR);
+      if(!rec) continue;
+      var a=null; try{ a=rec.activity.value; }catch(e){}
+      if(a){ try{ if(!a.isFinishing()){ found=a; break; } }catch(e){ found=a; break; } }
+    }
+  }catch(e){ S({ev:"act_err", m:String(e).slice(0,120)}); }
+  return found;
+}
+function boot(){
+ Java.perform(function(){
+  try{
+   L(null);
+   ctxRef=Java.use("android.app.ActivityThread").currentApplication().getApplicationContext();
+   var DexClassLoader=Java.use("dalvik.system.DexClassLoader");
+   dexLoader=DexClassLoader.$new("/data/local/tmp/module_521.apk",
+      ctxRef.getCodeCacheDir().getAbsolutePath(), null, ctxRef.getClassLoader());
+   L(dexLoader);
+   var BillingClient=Java.use("com.android.billingclient.api.BillingClient");
+   var PUL=Java.use("com.android.billingclient.api.PurchasesUpdatedListener");
+   var Lst=Java.registerClass({name:"bs.A"+Date.now(), implements:[PUL], methods:{
+     onPurchasesUpdated:function(r,p){
+       var info={ev:"purchase_cb", code:r.getResponseCode(), msg:String(r.getDebugMessage()||"")};
+       try{
+         if(p && p.size()>0){
+           var PU=Java.use("com.android.billingclient.api.Purchase");
+           var pu=Java.cast(p.get(0), PU);
+           info.products=String(pu.getProducts());
+           info.token=String(pu.getPurchaseToken());
+           info.state=String(pu.getPurchaseState());
+           info.order=String(pu.getOrderId());
+         }
+       }catch(e){ info.err=String(e).slice(0,140); }
+       S(info);
+     }}});
+   var b=BillingClient.newBuilder(ctxRef);
+   b.setListener(Lst.$new());
+   try{ b.enablePendingPurchases(); }catch(e){}
+   clientRef=b.build();
+   var SLL=Java.use("com.android.billingclient.api.BillingClientStateListener");
+   var SL=Java.registerClass({name:"bs.B"+Date.now(), implements:[SLL], methods:{
+     onBillingSetupFinished:function(r){ S({ev:"setup", code:r.getResponseCode()});
+        if(r.getResponseCode()===0) query(); },
+     onBillingServiceDisconnected:function(){ S({ev:"disc"}); }}});
+   clientRef.startConnection(SL.$new());
+   S({ev:"connecting", products:PRODUCTS, count:PRODUCTS.length});
+  }catch(e){ S({ev:"boot_err", m:String(e).slice(0,200)}); }
+ });
+}
+function query(){
+ try{
+  L(dexLoader);
+  var Prod=Java.use("com.android.billingclient.api.QueryProductDetailsParams$Product");
+  var Params=Java.use("com.android.billingclient.api.QueryProductDetailsParams");
+  var PDL=Java.use("com.android.billingclient.api.ProductDetailsResponseListener");
+  var PL=Java.registerClass({name:"bs.C"+Date.now(), implements:[PDL], methods:{
+    onProductDetailsResponse:function(res,list){
+      S({ev:"pd", code:res.getResponseCode(), n:(list?list.size():0)});
+      if(res.getResponseCode()!==0 || !list || list.size()===0) return;
+      L(dexLoader);
+      var PD=Java.use("com.android.billingclient.api.ProductDetails");
+      var SOD=Java.use("com.android.billingclient.api.ProductDetails$SubscriptionOfferDetails");
+      var PP=Java.use("com.android.billingclient.api.ProductDetails$PricingPhase");
+      var collected=[];
+      var seen={};
+      for(var i=0;i<list.size();i++){
+        var pd=Java.cast(list.get(i), PD);
+        var pid=String(pd.getProductId());
+        var offs=pd.getSubscriptionOfferDetails();
+        if(!offs){ S({ev:"no_offers", product:pid}); continue; }
+        for(var j=0;j<offs.size();j++){
+          var o=Java.cast(offs.get(j), SOD);
+          var oid=String(o.getOfferId());
+          var ph=o.getPricingPhases().getPricingPhaseList();
+          var first=Java.cast(ph.get(0), PP);
+          var micros=String(first.getPriceAmountMicros());
+          var period=String(first.getBillingPeriod());
+          var cur="", fmt="";
+          try{ cur=String(first.getPriceCurrencyCode()); }catch(e){}
+          try{ fmt=String(first.getFormattedPrice()); }catch(e){}
+          var phases=[];
+          for(var q=0;q<ph.size();q++){
+            var pq=Java.cast(ph.get(q), PP);
+            phases.push({micros:String(pq.getPriceAmountMicros()),
+                         period:String(pq.getBillingPeriod())});
+          }
+          S({ev:"offer", product:pid, id:oid, micros:micros, cur:cur,
+             fmt:fmt, period:period, phases:phases});
+          if(micros!=="0") continue;
+          if(period===EXCLUDE_PERIOD) continue;
+          var key=pid;
+          if(seen[key]) continue;
+          seen[key]=true;
+          collected.push({pd:pd, offer:o, product:pid, id:oid,
+                          period:period, months:periodMonths(period)});
+        }
+      }
+      collected.sort(function(a,b){ return a.months-b.months; });
+      S({ev:"batch_collected", count:collected.length,
+         items:collected.map(function(c){ return {product:c.product, id:c.id, period:c.period}; })});
+      if(collected.length===0){ S({ev:"no_trial"}); return; }
+      if(typeof LIST_ONLY!=="undefined" && LIST_ONLY){
+        S({ev:"list_only", count:collected.length}); return;
+      }
+      batchLaunch(collected);
+    }}});
+  var arr=Java.use("java.util.ArrayList").$new();
+  for(var k=0;k<PRODUCTS.length;k++){
+    arr.add(Prod.newBuilder().setProductId(PRODUCTS[k]).setProductType("subs").build());
+  }
+  L(dexLoader);
+  clientRef.queryProductDetailsAsync(Params.newBuilder().setProductList(arr).build(), PL.$new());
+  S({ev:"query_sent", count:PRODUCTS.length});
+ }catch(e){ S({ev:"query_err", m:String(e).slice(0,200)}); }
+}
+function batchLaunch(items){
+ try{
+  L(dexLoader);
+  var PDP=Java.use("com.android.billingclient.api.BillingFlowParams$ProductDetailsParams");
+  var BFP=Java.use("com.android.billingclient.api.BillingFlowParams");
+  var l=Java.use("java.util.ArrayList").$new();
+  for(var i=0;i<items.length;i++){
+    var pdp=PDP.newBuilder().setProductDetails(items[i].pd)
+        .setOfferToken(String(items[i].offer.getOfferToken())).build();
+    l.add(pdp);
+  }
+  var params=BFP.newBuilder().setProductDetailsParamsList(l).build();
+  var act=getActivity();
+  S({ev:"activity", a: act? String(act.getClass().getName()) : "null"});
+  if(!act){ S({ev:"no_activity"}); return; }
+  L(null);
+  var Handler=Java.use("android.os.Handler"); var Looper=Java.use("android.os.Looper");
+  var R=Java.registerClass({name:"bs.R"+Date.now(), implements:[Java.use("java.lang.Runnable")], methods:{
+    run:function(){
+      try{
+        L(dexLoader);
+        var Activity=Java.use("android.app.Activity");
+        var r2=clientRef.launchBillingFlow(Java.cast(act, Activity), params);
+        S({ev:"launched", code:r2.getResponseCode(), msg:String(r2.getDebugMessage()||""),
+           items:items.length});
+      }catch(e){ S({ev:"launch_err", m:String(e).slice(0,200)}); }
+    }}});
+  Handler.$new(Looper.getMainLooper()).post(R.$new());
+ }catch(e){ S({ev:"batch_launch_err", m:String(e).slice(0,200)}); }
+}
+var __t=0;
+var iv=setInterval(function(){
+  try{
+    L(null);
+    var a=Java.use("android.app.ActivityThread").currentApplication();
+    __t++;
+    if(a || __t>10){ clearInterval(iv); S({ev:"boot_start", app:!!a}); boot(); }
+  }catch(e){
+    __t++;
+    if(__t>10){ clearInterval(iv); try{ boot(); }catch(e2){ S({ev:"boot_fail", m:String(e2).slice(0,160)}); } }
+  }
+},400);
+'''
+
+
+def run_batch_stack(pid: int, skus: list = None, wait: int = 90,
+                    list_only: bool = False) -> dict:
+    """批量叠加：查询所有候选 SKU，把全部 $0 offer 塞进同一个收银台。
+
+    返回 dict: offers[], batch_collected, launched, errors[]
+    """
+    import frida
+    if skus is None:
+        skus = BATCH_STACK_SKUS
+    step(f"批量叠加：查询 {len(skus)} 个候选 SKU")
+    products_js = 'var PRODUCTS=[' + ','.join(f'"{s}"' for s in skus) + '];'
+    js = BATCH_STACK_JS.replace("var PRODUCTS=__PRODUCTS__;", products_js)
+    if list_only:
+        js = js.replace("var EXCLUDE_PERIOD=", "var LIST_ONLY=true;\nvar EXCLUDE_PERIOD=", 1)
+
+    dev = frida.get_usb_device(timeout=10)
+    sess = dev.attach(pid)
+    res = {"offers": [], "batch_collected": None, "launched": None,
+           "purchase": None, "events": [], "errors": []}
+
+    def on_msg(m, _):
+        p = m.get("payload") or {}
+        if len(res["events"]) < 500:
+            res["events"].append(p)
+        ev = p.get("ev")
+        if ev == "offer":
+            res["offers"].append(p)
+            tag = "免费" if p.get("micros") == "0" else p.get("fmt", "?")
+            note(f"  {p.get('product')} / {p.get('id')} → {tag} ({p.get('period')})")
+        elif ev == "batch_collected":
+            res["batch_collected"] = p
+            ok(f"筛出 {p.get('count')} 个 $0 免费 offer")
+            for it in (p.get("items") or []):
+                note(f"  ✓ {it.get('product')} · {it.get('id')} · {it.get('period')}")
+        elif ev == "launched":
+            res["launched"] = p
+            ok(f"已拉起批量收银台：code={p.get('code')} 共 {p.get('items', '?')} 份")
+        elif ev == "purchase_cb":
+            res["purchase"] = p
+        elif ev == "no_trial":
+            warn("没有找到任何 $0 免费 offer")
+        elif ev == "setup":
+            note(f"BillingClient setup code={p.get('code')}")
+        elif ev == "pd":
+            note(f"商品查询返回 {p.get('n')} 条")
+        elif ev and ("err" in ev or ev.startswith("no_")):
+            res["errors"].append(p)
+            warn(f"{ev}: {p.get('m') or p}")
+
+    sc = sess.create_script(js)
+    sc.on("message", on_msg)
+    sc.load()
+    time.sleep(wait)
+    try:
+        sess.detach()
+    except Exception:
+        pass
+    return res
+
+
 if __name__ == "__main__":
     sys.exit(entry())
 

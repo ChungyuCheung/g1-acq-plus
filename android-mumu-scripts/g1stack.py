@@ -11,7 +11,9 @@
 每档做完都直接读 library.db 的 subs_valid_until_time 校验到期日。
 
 用法:
-    py g1stack.py                # 从第一档开始
+    py g1stack.py                # 从第一档开始（逐个叠加）
+    py g1stack.py --batch        # 批量模式：18 个 SKU 一次查询，全部 $0 offer 塞进同一个收银台
+    py g1stack.py --batch --dry  # 批量模式只扫描，不拉起收银台
     py g1stack.py --start 2      # 从第 2 档开始（第 1 档已订好时）
     py g1stack.py --dry          # 只查不改，打印四档是否可用
 """
@@ -68,14 +70,83 @@ def fmt_exp(e):
     return f"{e[2]}（{e[1]}）" if e else "未读到"
 
 
+def run_batch(serial, dry, wait, password):
+    """批量模式：18 个 SKU 一次查询，全部 $0 offer 塞进同一个收银台"""
+    U.ensure_adb(); U.ensure_device(serial); U.ensure_root()
+    U.ensure_network(); U.ensure_frida_server(); U.ensure_module_apk()
+
+    acc = U.current_account()
+    print(f"\n账号 : {acc}")
+    cur = expiry()
+    print(f"当前 : {fmt_exp(cur)}")
+    print(f"\n{'='*60}")
+    print(f"  批量叠加模式：查询 {len(U.BATCH_STACK_SKUS)} 个候选 SKU")
+    print(f"  候选池：")
+    for s in U.BATCH_STACK_SKUS:
+        print(f"    · {s}")
+    print(f"{'='*60}\n")
+
+    pid = U.launch_app()
+    if not pid:
+        print("!! Google One 起不来"); return
+
+    res = U.run_batch_stack(pid, wait=wait, list_only=dry)
+    bc = res.get("batch_collected") or {}
+    count = bc.get("count", 0)
+
+    if dry:
+        print(f"\n{'='*60}")
+        print(f"扫描完成：找到 {count} 个 $0 免费 offer")
+        if count:
+            print(f"\n可叠加的免费试用：")
+            for it in (bc.get("items") or []):
+                print(f"  ✅ {it.get('product'):36s} {it.get('id'):20s} {it.get('period')}")
+        print(f"\n（--dry 模式，不拉起收银台）")
+        print(f"{'='*60}")
+        return
+
+    launched = res.get("launched") or {}
+    if launched.get("code") != 0:
+        print(f"\n收银台没拉起来 code={launched.get('code')} msg={launched.get('msg')}")
+        return
+
+    time.sleep(5)
+    z = U.confirm_zero(wait=60, password=password)
+    print(f"\n确认结果 : confirmed={z.get('confirmed')} price={z.get('price')}")
+
+    if not z.get("confirmed"):
+        print("没确认（金额非 0 或不符条件）")
+        U.tap_button_exact("知道了", "OK", "Got it", "取消", "Cancel")
+        return
+
+    time.sleep(10)
+    U.handle_verify(password)
+    time.sleep(5)
+    new = expiry()
+    print(f"\n{'='*60}")
+    print(f"执行前 : {fmt_exp(cur)}")
+    print(f"执行后 : {fmt_exp(new)}")
+    if new and cur and new[2] != cur[2]:
+        print(f"✅ 生效，到期日 {cur[2]} → {new[2]}")
+    else:
+        print("⚠ 到期日没变化，可能需要等 Play 同步")
+    print(f"{'='*60}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", type=int, default=1)
     ap.add_argument("--serial", default="")
     ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--batch", action="store_true",
+                    help="批量模式：18 个 SKU 全部 $0 offer 一次性塞进同一个收银台")
     ap.add_argument("--wait", type=int, default=35)
     ap.add_argument("--password", default="", help="账号密码，Play 要求重新验证时用")
     a = ap.parse_args()
+
+    if a.batch:
+        run_batch(a.serial, a.dry, max(a.wait, 60), a.password)
+        return
 
     U.ensure_adb(); U.ensure_device(a.serial); U.ensure_root()
     U.ensure_network(); U.ensure_frida_server(); U.ensure_module_apk()

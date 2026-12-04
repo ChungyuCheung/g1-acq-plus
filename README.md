@@ -1,4 +1,37 @@
 
+# ⚡ 【新功能 · 2026-12-04 · `v11.1`】Pro 试用一键批量叠加（18 SKU 一次搞定）
+
+> [!TIP]
+> ## 🆕 v11.1：批量叠加模式
+>
+> **原来**：`g1stack.py` 只用 `g1.2tb.ai.subs_variant` 的 4 个 offer，逐个拉收银台，每次都要手动点。
+>
+> **现在**：新增 `--batch` 模式，**18 个候选 SKU 一次查询，全部 $0 免费 offer 塞进同一个 Play 收银台，点一次订阅全部叠上。**
+>
+> ### 新增候选 SKU 池（18 个，覆盖全网已知免费试用）
+> `g1.2tb.ai.subs_variant` · `g1.2tb.ai.18months_eft` · `g1.2tb.ai.12months_eft` · `g1.2tb.ai.9months_eft` · `g1.2tb.ai.6months_eft` · `g1.2tb.ai.4months_eft` · `g1.2tb.ai.3months_eft` · `g1.2tb.ai.2months_eft` · `g1.2tb.ai.1month_eft` · `g1.5tb.ai.12months_eft` · `g1.5tb.ai.6months_eft` · `g1.30tb.ai.12months_eft` · `g1.play.2tb.ai` · `g1.play.2tb.ai.student` · `g1.play.ai` · `g1.ai.2tb.12months_eft` · `g1.ai.5tb.12months_eft` · `g1.gemini.2tb.12months_eft`
+>
+> ### 用法
+> ```bash
+> # 双击一键叠加（推荐）
+> 04_Pro试用一键批量叠加.bat
+>
+> # 先扫描看看有哪些免费档（只看不买，零风险）
+> 05_扫描全部免费试用SKU.bat
+>
+> # 命令行
+> python g1stack.py --batch              # 批量叠加
+> python g1stack.py --batch --dry        # 只扫描不下单
+> python g1stack.py                      # 原来的逐个叠加模式（仍可用）
+> ```
+>
+> ### 安全保证
+> - 收银台只在应付金额 = **US$0.00** 时才自动点「订阅」，任何非零金额一律不点
+> - 自动剔除 15 个月档（已知拉起会被 Play 拒绝）
+> - 每个 SKU 只取一个最优 $0 offer，不重复
+
+---
+
 # 🔬 【重大更新 · 2026-12-04 · `v11.0`】SKU 全网深度研究报告 + 20 款 Android 新工具脚本上线！
 
 > [!IMPORTANT]
